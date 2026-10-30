@@ -12,8 +12,10 @@ import { DatabaseManager } from './lib/database.js';
 import { AuthManager, authMiddleware, adminMiddleware, requirePhotoPermission, requireMusicPermission, requireVideoPermission, clearPermissionsCache } from './lib/auth.js';
 import { loadConfig } from './lib/utils.js';
 import { isDriveRootAccessibleAsync, partitionByDriveOnline, shouldSkipMissingDeletion } from './lib/drive-online.js';
+import { registerAndroidArchiveRoutes } from './lib/android-archive.js';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
+import os from 'os';
 import fs from 'fs';
 import path from 'path';
 import sharp from 'sharp';
@@ -195,8 +197,41 @@ const authLimiter = rateLimit({
 
 // Middleware
 app.use(compression());
+// Allow public host + local/LAN origins so password login fetch() works
+// (Google OAuth is a top-level navigation and never hits CORS; form login does.)
+const corsPort = process.env.PORT || '4001';
+const allowedCorsOrigins = new Set([
+  process.env.FRONTEND_URL,
+  `http://localhost:${corsPort}`,
+  `http://127.0.0.1:${corsPort}`,
+  `https://localhost:${corsPort}`,
+  `https://127.0.0.1:${corsPort}`,
+].filter(Boolean));
+let frontendHostname = null;
+try {
+  if (process.env.FRONTEND_URL) frontendHostname = new URL(process.env.FRONTEND_URL).hostname;
+} catch (_) { /* ignore bad FRONTEND_URL */ }
+
 app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:4000',
+  origin(origin, callback) {
+    // Same-origin tools / native apps often omit Origin
+    if (!origin) return callback(null, true);
+    if (allowedCorsOrigins.has(origin)) return callback(null, true);
+    try {
+      const o = new URL(origin);
+      if (frontendHostname && o.hostname === frontendHostname) return callback(null, true);
+      // Private LAN access to this server (http://192.168.x.x:PORT)
+      const host = o.hostname;
+      const isPrivate =
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        /^10\.\d+\.\d+\.\d+$/.test(host) ||
+        /^192\.168\.\d+\.\d+$/.test(host) ||
+        /^172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+$/.test(host);
+      if (isPrivate) return callback(null, true);
+    } catch (_) { /* ignore */ }
+    callback(null, false);
+  },
   credentials: true
 }));
 app.use(express.json());
@@ -221,7 +256,8 @@ app.use(session({
   resave: false,
   saveUninitialized: false,
   cookie: {
-    secure: process.env.NODE_ENV === 'production',
+    secure: 'auto',
+    sameSite: 'lax',
     maxAge: 24 * 60 * 60 * 1000 // 24 hours
   }
 }));
@@ -1651,6 +1687,11 @@ app.get('/usage-chart', (req, res) => {
   res.send(html);
 });
 
+// Delete-bin review UI (hash tombstones + device recycle bin)
+app.get('/delete-bin', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'delete-bin.html'));
+});
+
 // Search files in a folder path
 app.get('/api/search-folder', requireAuthWrapper, async (req, res) => {
   try {
@@ -2306,15 +2347,18 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
     await authManager.recordLoginHistory(result.user.id, ip, 'local', userAgent);
     
     // Set cookie so img tags can authenticate automatically
+    const cookieSecure = Boolean(req.secure) || String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https' || String(process.env.FRONTEND_URL || '').startsWith('https://');
     res.cookie('silverfs_token', result.token, {
       httpOnly: false,
-      secure: true,
+      secure: cookieSecure,
       sameSite: 'lax',
+      path: '/',
       maxAge: 24 * 60 * 60 * 1000
     });
     
     res.json(result);
   } catch (err) {
+    console.warn(`[auth] login failed: user=${req.body?.username ?? '-'} ip=${req.ip} msg=${err.message}`);
     res.status(401).json({ error: err.message });
   }
 });
@@ -2345,6 +2389,9 @@ app.get('/api/auth/verify', (req, res) => {
 
     const token = parts[1];
     const result = authManager.verifyToken(token);
+    if (!result.valid) {
+      console.warn(`[auth] verify rejected: ip=${req.ip} reason=${result.error || 'invalid token'}`);
+    }
     res.status(result.valid ? 200 : 401).json(result);
   } catch (err) {
     res.status(401).json({ valid: false, error: 'Invalid token' });
@@ -2371,10 +2418,12 @@ app.get('/api/auth/google/callback',
       await authManager.recordLoginHistory(req.user.id, ip, 'google');
       
       // Set cookie so img tags can authenticate automatically
+      const cookieSecure = Boolean(req.secure) || String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https' || String(process.env.FRONTEND_URL || '').startsWith('https://');
       res.cookie('silverfs_token', result.token, {
         httpOnly: false,
-        secure: true,
+        secure: cookieSecure,
         sameSite: 'lax',
+        path: '/',
         maxAge: 24 * 60 * 60 * 1000
       });
       
@@ -6310,6 +6359,16 @@ function mode(arr) {
   return Object.entries(freq).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
 }
 
+// ==================== ANDROID ARCHIVE (compress-backup gate) ====================
+// Lookup gate + local-shrink metadata only. Server NEVER recompresses images (§4.4 / §10).
+registerAndroidArchiveRoutes(app, {
+  getDb: () => db,
+  requireAuth: requireAuthWrapper,
+  requirePhotoPermission,
+  embedConfig,
+  config
+});
+
 // ==================== START SERVER ====================
 
 const PORT = process.env.PORT || 14316;
@@ -6331,7 +6390,20 @@ async function startServer() {
     // Start server
     app.listen(PORT, () => {
       console.log(`\n✅ Server running on http://localhost:${PORT}`);
-      console.log(`\n📷 Photo Library: http://localhost:${PORT}/photos`);
+      // The Android app runs on a different host, so it needs this LAN address.
+      const lan = [];
+      for (const group of Object.values(os.networkInterfaces())) {
+        for (const net of group || []) {
+          if (net.family === 'IPv4' && !net.internal) lan.push(net.address);
+        }
+      }
+      console.log(`\nAndroid app URL (type this in the app):`);
+      if (lan.length === 0) {
+        console.log(`   no LAN address found -- use your PC address: http://<PC-IP>:${PORT}`);
+      }
+      for (const addr of lan) console.log(`   http://${addr}:${PORT}`);
+      console.log(`   (login attempts are logged to access.log + [auth] lines)`);
+      console.log(`\n📺 Photo Library: http://localhost:${PORT}/photos`);
       console.log(`🎵 Music Player: http://localhost:${PORT}/music`);
       console.log(`🎬 Movie Player: http://localhost:${PORT}/movies`);
       console.log(`\n🔌 API Endpoints: http://localhost:${PORT}/about`);
