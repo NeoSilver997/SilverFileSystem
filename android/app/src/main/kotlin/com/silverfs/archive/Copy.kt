@@ -118,6 +118,7 @@ object Copy {
         "a11y.motion.split" to "动态照片，将在本机分开储存短片",
         "a11y.motion.strip" to "只保留静态图",
         "settings.mode.move" to "先搬去 Archive 再压缩",
+        "login.remember" to "記住密碼（安全儲存）",
         "login.cta" to "登入",
         "login.not_logged_in" to "請先登入以便查庫",
         "login.cta.goto" to "去登入",

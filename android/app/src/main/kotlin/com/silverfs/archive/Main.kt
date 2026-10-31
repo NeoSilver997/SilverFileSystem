@@ -229,7 +229,14 @@ class Main : Activity() {
         // mask: every typed char renders as a bullet, getText() still returns
         // the real password (transformations are display-only).
         pass.transformationMethod = PasswordTransformationMethod.getInstance()
+        // Prefill from Keystore-backed vault when the user opted in.
+        if (settings.rememberPassword) {
+            val saved = CredStore.loadPassword(this)
+            if (saved.isNotEmpty()) pass.setText(saved)
+        }
         root.addView(pass)
+        val remember = Ui.check(this, Copy.t("login.remember"), settings.rememberPassword) { }
+        root.addView(remember)
         body(Copy.t("login.err_hint"), 12f)
         button(Copy.t("login.test")) {
             if (busy) return@button
@@ -259,11 +266,12 @@ class Main : Activity() {
                 busy = true
                 val base = url.text.toString()
                 val u = user.text.toString()
-                val p = pass.text.toString()
+                val pwd = pass.text.toString()
+                val keep = remember.isChecked
                 val a = api!!
                 worker.execute {
                     a.setBaseUrl(base)
-                    val token = a.login(u, p)
+                    val token = a.login(u, pwd)
                     var ok = false
                     if (token.isNotEmpty()) {
                         a.setToken(token)
@@ -272,16 +280,17 @@ class Main : Activity() {
                     runOnUiThread {
                         busy = false
                         if (ok) {
-                            // wipe the typed password once it worked; a failed
-                            // attempt keeps it so the retry needs no retyping.
-                            pass.setText("")
-                            // remember which server worked -- the LAN address is
-                            // what the phone needs, and it must survive a restart.
-                            if (settings.serverUrl != base || settings.username != u) {
-                                settings.serverUrl = base
-                                settings.username = u
-                                saveSettings()
+                            settings.serverUrl = base
+                            settings.username = u
+                            settings.rememberPassword = keep
+                            saveSettings()
+                            if (keep) {
+                                CredStore.savePassword(this, pwd)
+                            } else {
+                                CredStore.clearPassword(this)
                             }
+                            // wipe the typed field after save; vault keeps it if remember
+                            pass.setText("")
                             statusLabel.text = Copy.t("login.cta") + " ✓"
                             if (hasMediaPermission()) showMain() else showPermission()
                         } else {
@@ -1574,6 +1583,7 @@ class Main : Activity() {
             }
             s.onboarded = o.optBoolean("onboarded", false)
             s.mediaPermissionAsked = o.optBoolean("mediaPermissionAsked", false)
+            s.rememberPassword = o.optBoolean("rememberPassword", true)
         } catch (e: Exception) {
             // keep defaults
         }
@@ -1603,6 +1613,7 @@ class Main : Activity() {
             }
             o.put("onboarded", settings.onboarded)
             o.put("mediaPermissionAsked", settings.mediaPermissionAsked)
+            o.put("rememberPassword", settings.rememberPassword)
             val w = java.io.BufferedWriter(java.io.FileWriter(settingsFile!!))
             try {
                 w.write(o.toString())

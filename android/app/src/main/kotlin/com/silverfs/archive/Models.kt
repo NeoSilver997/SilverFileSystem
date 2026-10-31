@@ -121,5 +121,6 @@ class Settings(
     var autoScan: Boolean = false,
     var lastScanAt: Long = 0,
     var onboarded: Boolean = false,
-    var mediaPermissionAsked: Boolean = false
+    var mediaPermissionAsked: Boolean = false,
+    var rememberPassword: Boolean = true
 )
