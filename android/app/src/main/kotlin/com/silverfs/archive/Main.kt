@@ -36,6 +36,13 @@ class Main : Activity() {
     private var screen = ""
     private var uiGen = 0
     private val drafts = mutableListOf<QueueItem>()
+    private val galleryRows = mutableListOf<GalleryRow>()
+    private var galleryCat = GalleryList.CAT_ALL
+    private var galleryStatus = GalleryList.STATUS_ALL
+    private var gallerySort = GalleryList.SORT_DATE_DESC
+    private var queueCat = GalleryList.CAT_ALL
+    private var queueStatus = GalleryList.STATUS_ALL
+    private var queueSort = GalleryList.SORT_DATE_DESC
     private val pinnedClassIds = mutableSetOf<String>()
     private var settings = Settings()
     private var settingsFile: File? = null
@@ -140,6 +147,7 @@ class Main : Activity() {
     private fun showNav(selected: String) {
         navBar.removeAllViews()
         navBar.addView(Ui.navButton(this, Copy.t("nav.shrink"), selected == "shrink") { showMain() })
+        navBar.addView(Ui.navButton(this, Copy.t("nav.gallery"), selected == "gallery") { showGallery() })
         navBar.addView(Ui.navButton(this, Copy.t("nav.queue"), selected == "queue") { showQueue() })
         navBar.addView(Ui.navButton(this, Copy.t("nav.settings"), selected == "settings") { showSettings() })
     }
@@ -323,6 +331,7 @@ class Main : Activity() {
         }
         button(Copy.t("main.cta")) { showPicker() }
         button(Copy.t("main.cta.today")) { confirmReplaceThen { enqueueToday() } }
+        button(Copy.t("main.cta.gallery")) { showGallery() }
         button(Copy.t("queue.bulk.compress_pending")) { compressPending() }
         button(Copy.t("main.verify")) { verifyArchive() }
         if (recycled > 0) button(Copy.t("nav.recycle")) { showRecycle() }
@@ -469,27 +478,36 @@ class Main : Activity() {
         clearScreen()
         showNav("queue")
         body(Copy.t("queue.title"), 19f)
-        val items = store!!.load()
+        addFilterBars(
+            queueCat, queueStatus, queueSort,
+            onCat = { queueCat = it; showQueue() },
+            onStatus = { queueStatus = it; showQueue() },
+            onSort = { queueSort = it; showQueue() }
+        )
+        val items = GalleryList.applyQueue(store!!.load(), queueCat, queueStatus, queueSort)
+        body(Copy.t("gallery.count") + " " + items.size, 12f)
         if (items.isEmpty()) {
             body(Copy.t("empty.queue"), 13f)
             button(Copy.t("main.cta")) { showPicker() }
+            button(Copy.t("main.cta.gallery")) { showGallery() }
         } else {
             for (it in items) {
-                val card = Ui.card(this)
-                card.addView(Ui.text(this, it.name, 15f, true))
-                card.addView(Ui.chip(this, statusText(it.status)))
+                val meta = statusText(it.status) + " · " + mb(it.originalSize) +
+                    (if (it.qualityClass.isNotEmpty() && it.qualityClass != "auto") " · " + it.qualityClass else "")
+                val open = it
+                val row = Ui.mediaRow(
+                    this, it.name, meta, false, false, null
+                ) { showItem(open) }
+                root.addView(row)
+                bindThumb(row, it.uri)
                 if (it.savedBytes > 0) {
-                    card.addView(Ui.text(this, mb(it.originalSize) + " → " + mb(it.compressedSize) + "  −" + mb(it.savedBytes), 13f, false))
+                    body(mb(it.originalSize) + " → " + mb(it.compressedSize) + "  −" + mb(it.savedBytes), 12f)
                 }
                 if (it.motionPolicy == "split" || it.motionVideoContentHash.isNotEmpty()) {
                     val sub = Ui.text(this, Copy.t("queue.motion.sub"), 12f, false)
                     sub.contentDescription = Copy.t("a11y.motion.split")
-                    card.addView(sub)
+                    root.addView(sub)
                 }
-                if (it.message.isNotEmpty()) card.addView(Ui.text(this, it.message, 12f, false))
-                val open = it
-                card.addView(Ui.button(this, Copy.t("conflict.detail")) { showItem(open) })
-                root.addView(card)
             }
         }
         button(Copy.t("queue.bulk.retry")) {
@@ -728,6 +746,178 @@ class Main : Activity() {
                     else Copy.t("verify.missing") + ": " + report.missing
             }
         }
+    }
+
+
+    // ---- gallery browse (filter / sort / thumbnails) ---------------------
+
+    private fun addFilterBars(
+        cat: String, status: String, sort: String,
+        onCat: (String) -> Unit,
+        onStatus: (String) -> Unit,
+        onSort: (String) -> Unit
+    ) {
+        body(Copy.t("gallery.filter.cat"), 12f)
+        val catRow = Ui.chipRow(this)
+        val cats = listOf(
+            GalleryList.CAT_ALL to "gallery.cat.all",
+            "person" to "gallery.cat.person",
+            "food" to "gallery.cat.food",
+            "docs" to "gallery.cat.receipt",
+            "other" to "gallery.cat.other",
+            "video" to "gallery.cat.video"
+        )
+        for ((k, label) in cats) {
+            catRow.addView(Ui.filterChip(this, Copy.t(label), cat == k) { onCat(k) })
+        }
+        root.addView(Ui.scrollRow(this, catRow))
+        body(Copy.t("gallery.filter.status"), 12f)
+        val stRow = Ui.chipRow(this)
+        val statuses = listOf(
+            GalleryList.STATUS_ALL to "gallery.status.all",
+            GalleryList.STATUS_MATCHED to "gallery.status.matched",
+            GalleryList.STATUS_NOT to "gallery.status.not",
+            GalleryList.STATUS_PENDING to "gallery.status.pending",
+            GalleryList.STATUS_UNCHECKED to "gallery.status.unchecked"
+        )
+        for ((k, label) in statuses) {
+            stRow.addView(Ui.filterChip(this, Copy.t(label), status == k) { onStatus(k) })
+        }
+        root.addView(Ui.scrollRow(this, stRow))
+        body(Copy.t("gallery.sort"), 12f)
+        val sortRow = Ui.chipRow(this)
+        val sorts = listOf(
+            GalleryList.SORT_DATE_DESC to (Copy.t("gallery.sort.date") + "↓"),
+            GalleryList.SORT_DATE_ASC to (Copy.t("gallery.sort.date") + "↑"),
+            GalleryList.SORT_SIZE_DESC to (Copy.t("gallery.sort.size") + "↓"),
+            GalleryList.SORT_SIZE_ASC to (Copy.t("gallery.sort.size") + "↑"),
+            GalleryList.SORT_NAME_ASC to (Copy.t("gallery.sort.name") + "A"),
+            GalleryList.SORT_NAME_DESC to (Copy.t("gallery.sort.name") + "Z")
+        )
+        for ((k, label) in sorts) {
+            sortRow.addView(Ui.filterChip(this, label, sort == k) { onSort(k) })
+        }
+        root.addView(Ui.scrollRow(this, sortRow))
+    }
+
+    private fun bindThumb(row: android.widget.LinearLayout, uri: String) {
+        val thumb = row.tag as? android.widget.ImageView ?: return
+        if (uri.isEmpty()) return
+        thumb.tag = uri
+        worker.execute {
+            val bmp = Thumb.bitmap(this, uri, 160)
+            runOnUiThread {
+                if (thumb.tag == uri && bmp != null) thumb.setImageBitmap(bmp)
+            }
+        }
+    }
+
+    private fun showGallery() {
+        if (!hasMediaPermission()) {
+            showPermission()
+            return
+        }
+        clearScreen()
+        showNav("gallery")
+        body(Copy.t("gallery.title"), 19f)
+        if (galleryRows.isEmpty() && !busy) {
+            body(Copy.t("gallery.loading"), 13f)
+            busy = true
+            val st = store!!
+            worker.execute {
+                val scanner = MediaScanner(this)
+                val entries = scanner.listRecentImages(400) + scanner.listRecentVideos(150)
+                val rows = GalleryList.enrich(entries, st.load())
+                runOnUiThread {
+                    busy = false
+                    galleryRows.clear()
+                    galleryRows.addAll(rows)
+                    showGallery()
+                }
+            }
+            return
+        }
+        addFilterBars(
+            galleryCat, galleryStatus, gallerySort,
+            onCat = { galleryCat = it; showGallery() },
+            onStatus = { galleryStatus = it; showGallery() },
+            onSort = { gallerySort = it; showGallery() }
+        )
+        val visible = GalleryList.apply(galleryRows, galleryCat, galleryStatus, gallerySort)
+        val selected = visible.count { it.selected }
+        body(
+            Copy.t("gallery.count") + " " + visible.size + " · " +
+                Copy.t("gallery.meta") + " " + selected + " selected",
+            12f
+        )
+        button(Copy.t("gallery.select_all")) {
+            for (r in visible) r.selected = true
+            showGallery()
+        }
+        button(Copy.t("gallery.clear_sel")) {
+            for (r in galleryRows) r.selected = false
+            showGallery()
+        }
+        button(Copy.t("gallery.compress_sel")) { compressGallerySelection() }
+        button(Copy.t("main.cta")) { showPicker() }
+        if (visible.isEmpty()) {
+            body(Copy.t("gallery.empty"), 13f)
+        } else {
+            val cap = if (visible.size > 120) 120 else visible.size
+            for (i in 0 until cap) {
+                val r = visible[i]
+                val statusLabel = when (r.status) {
+                    GalleryList.STATUS_MATCHED -> Copy.t("gallery.status.matched")
+                    GalleryList.STATUS_NOT -> Copy.t("gallery.status.not")
+                    GalleryList.STATUS_PENDING -> Copy.t("gallery.status.pending")
+                    GalleryList.STATUS_UNCHECKED -> Copy.t("gallery.status.unchecked")
+                    else -> r.status
+                }
+                val cls = if (r.qualityClass.isNotEmpty()) r.qualityClass else "-"
+                val meta = statusLabel + " · " + mb(r.size) + " · " + cls
+                val row = Ui.mediaRow(
+                    this, r.name, meta, r.selected, true,
+                    { on -> r.selected = on },
+                    {
+                        r.selected = !r.selected
+                        showGallery()
+                    }
+                )
+                root.addView(row)
+                bindThumb(row, r.uri)
+            }
+            if (visible.size > cap) {
+                body("… +" + (visible.size - cap), 12f)
+            }
+        }
+    }
+
+    private fun compressGallerySelection() {
+        val picked = galleryRows.filter { it.selected }
+        if (picked.isEmpty()) {
+            statusLabel.text = Copy.t("picker.empty")
+            return
+        }
+        drafts.clear()
+        pinnedClassIds.clear()
+        for (r in picked) {
+            val q = QueueItem()
+            q.id = "q" + Integer.toHexString(r.uri.hashCode())
+            q.uri = r.uri
+            q.name = r.name
+            q.mediaKind = r.kind
+            q.originalSize = r.size
+            q.capturedAt = r.takenAt
+            q.createdAt = System.currentTimeMillis()
+            q.qualityClass = if (r.kind == "video") "video"
+            else if (r.qualityClass.isNotEmpty()) r.qualityClass
+            else "auto"
+            q.localMode = settings.localMode
+            q.status = "queued"
+            drafts.add(q)
+        }
+        for (r in galleryRows) r.selected = false
+        prepareReview()
     }
 
     private fun showSettings() {

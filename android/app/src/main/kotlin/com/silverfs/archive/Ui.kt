@@ -11,6 +11,8 @@ import android.view.View
 import android.view.WindowInsetsController
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -186,5 +188,103 @@ object Ui {
         c.isChecked = checked
         c.setOnCheckedChangeListener { _, on -> onChange(on) }
         return c
+    }
+
+    /** Toggle chip for filter/sort bars. Selected = accent fill. */
+    fun filterChip(a: Activity, label: String, selected: Boolean, action: () -> Unit): Button {
+        val b = Button(a)
+        b.text = label
+        b.setAllCaps(false)
+        b.minHeight = dp(a, 40)
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        b.setTextColor(if (selected) ON_ACCENT else TEXT)
+        b.setBackgroundColor(if (selected) ACCENT else SURFACE)
+        val lp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        lp.rightMargin = dp(a, 6)
+        b.layoutParams = lp
+        b.setOnClickListener { action() }
+        return b
+    }
+
+    fun chipRow(a: Activity): LinearLayout {
+        val row = LinearLayout(a)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        return row
+    }
+
+    fun scrollRow(a: Activity, inner: LinearLayout): HorizontalScrollView {
+        val hsv = HorizontalScrollView(a)
+        hsv.isHorizontalScrollBarEnabled = false
+        hsv.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        val pad = dp(a, 2)
+        hsv.setPadding(0, pad, 0, pad)
+        hsv.addView(inner)
+        return hsv
+    }
+
+    /**
+     * Media list row: [thumb 72dp] [title + meta] [optional check].
+     * ImageView tag = uri for async thumb binding.
+     */
+    fun mediaRow(
+        a: Activity,
+        title: String,
+        meta: String,
+        checked: Boolean,
+        showCheck: Boolean,
+        onToggle: ((Boolean) -> Unit)?,
+        onOpen: (() -> Unit)?
+    ): LinearLayout {
+        val row = LinearLayout(a)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.setBackgroundColor(SURFACE)
+        val p = dp(a, 8)
+        row.setPadding(p, p, p, p)
+        row.gravity = Gravity.CENTER_VERTICAL
+        val lp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        lp.topMargin = dp(a, 6)
+        row.layoutParams = lp
+        val thumb = ImageView(a)
+        val side = dp(a, 72)
+        thumb.layoutParams = LinearLayout.LayoutParams(side, side)
+        thumb.scaleType = ImageView.ScaleType.CENTER_CROP
+        thumb.setBackgroundColor(BG)
+        thumb.contentDescription = title
+        row.addView(thumb)
+        val col = LinearLayout(a)
+        col.orientation = LinearLayout.VERTICAL
+        val clp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        clp.leftMargin = dp(a, 10)
+        col.layoutParams = clp
+        col.addView(text(a, title, 14f, true))
+        col.addView(text(a, meta, 12f, false))
+        row.addView(col)
+        if (showCheck && onToggle != null) {
+            val c = CheckBox(a)
+            c.isChecked = checked
+            c.buttonTintList = ColorStateList.valueOf(ACCENT)
+            c.minHeight = dp(a, 48)
+            c.minWidth = dp(a, 48)
+            c.setOnCheckedChangeListener { _, on -> onToggle(on) }
+            row.addView(c)
+        }
+        if (onOpen != null) {
+            row.setOnClickListener { onOpen() }
+        }
+        row.tag = thumb
+        return row
     }
 }

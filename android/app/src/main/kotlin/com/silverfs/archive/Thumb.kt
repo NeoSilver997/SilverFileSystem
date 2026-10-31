@@ -42,6 +42,33 @@ object Thumb {
         }
     }
 
+
+    /** Decode a small Bitmap for list thumbnails (UI). Caller may recycle. */
+    fun bitmap(activity: Activity, uri: String, maxEdge: Int = 160): Bitmap? {
+        if (uri.isEmpty()) return null
+        return try {
+            val parsed = Uri.parse(uri)
+            val bounds = BitmapFactory.Options()
+            bounds.inJustDecodeBounds = true
+            activity.contentResolver.openInputStream(parsed)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val edge = max(bounds.outWidth, bounds.outHeight)
+            var sample = 1
+            while (edge / sample > maxEdge * 2) sample *= 2
+            val opts = BitmapFactory.Options()
+            opts.inSampleSize = sample
+            val decoded = activity.contentResolver.openInputStream(parsed)?.use {
+                BitmapFactory.decodeStream(it, null, opts)
+            } ?: return null
+            val bmp = scale(decoded, maxEdge)
+            if (bmp != decoded) decoded.recycle()
+            bmp
+        } catch (e: Exception) {
+            null
+        }
+    }
     private fun scale(src: Bitmap, maxEdge: Int): Bitmap {
         val edge = max(src.width, src.height)
         if (edge <= maxEdge || edge <= 0) return src
@@ -51,3 +78,4 @@ object Thumb {
         return Bitmap.createScaledBitmap(src, w, h, true)
     }
 }
+

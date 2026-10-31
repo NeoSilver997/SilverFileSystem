@@ -606,11 +606,12 @@ Splash / Onboarding — 其他 App 先上傳；本 App 本機壓縮慳空間；s
     └─ Server URL + Login
          └─ Permission gate
               └─ Main (Bottom nav)
-                   ├─ Shrink（預設）— 揀相 / 開始本機壓縮
-                   ├─ Queue — 本機處理隊列
+                   ├─ Shrink（預設）— 揀相 / 開始本機壓縮 / 入口去圖庫
+                   ├─ Gallery — 本機媒體列表（縮圖 + 篩選 + 排序）
+                   ├─ Queue — 本機處理隊列（同樣支援篩選／排序）
                    └─ Settings
               疊加：
-                   Gallery picker
+                   System gallery picker（備選）
                    Category review
                    Compress preview（本機 before/after）
                    Not in library
@@ -674,9 +675,19 @@ Server URL、Username、Password、測試連線、登入。JWT → EncryptedShar
 └─────────────────────┘
 ```
 
-#### E. Gallery picker
+#### E. Gallery（瀏覽列表）＋系統 Picker
 
-系統 Photo Picker；Motion「Live」badge；下一步 → Category review。
+**Gallery tab（主路徑）**
+- 列出 MediaStore 相片／影片，**縮圖**列；可多選 →「壓縮所選」進入 Category review。
+- **篩選・類別**：全部／人物／食物／收據／其他／影片（收據 = docs）。未分類項目只在「全部」或影片條件出現。
+- **篩選・備份狀態**：全部／已備份或已縮（matched）／未在庫（not）／待處理（pending）／未查庫（unchecked）。狀態來自本機 queue 對齊 URI。
+- **排序**：日期↑↓、大小↑↓、檔名 A/Z。
+- 可見列上限約 120；顯示計數。
+
+**系統 Photo Picker（備選 CTA）**
+- 系統 Picker／OPEN_DOCUMENT；Motion「Live」badge 在 review；下一步 → Category review。
+
+**Queue tab** 共用同一套類別／狀態／排序 chips；列改為縮圖 row。
 
 #### F. Category review
 
@@ -724,6 +735,8 @@ Before／after **本機**預估 size；合計將慳；人物「短片將本機�
 | `SpaceSavedHeader` | 今日／累計慳 MB |
 | `QueueItemRow` | 圖+可選短片子列 |
 | `BeforeAfterSize` | `12.4 MB → 1.1 MB`（本機） |
+| `GalleryListRow` | 縮圖 72dp + 名 + 狀態/大小/類別 + checkbox |
+| `FilterChipBar` | 橫滑 chips：類別／備份狀態／排序 |
 | `LibraryStatusChip` | 在庫可縮／未在庫／已縮／hash 不符 |
 | `SafeShrinkBanner` | 已確認 server 有原檔 |
 
