@@ -211,6 +211,13 @@ class Main : Activity() {
         url.setText(settings.serverUrl)
         styleField(url)
         root.addView(url)
+        // Quick fills: emu loopback to host PC, or public HTTPS tunnel.
+        button("Emu 本機 http://10.0.2.2:4001") {
+            url.setText("http://10.0.2.2:4001")
+        }
+        button("公開 https://medialib2.tcghk.trade") {
+            url.setText("https://medialib2.tcghk.trade")
+        }
         val user = EditText(this)
         user.setHint("username")
         user.setText(settings.username)

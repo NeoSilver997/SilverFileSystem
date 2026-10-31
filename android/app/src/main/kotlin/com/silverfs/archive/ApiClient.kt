@@ -333,7 +333,7 @@ class ApiClient(private var baseUrl: String, private var token: String = "") {
         }
         if (low.contains("refused") || low.contains("unreachable") || low.contains("timed out") ||
             low.contains("resolve")) {
-            return "server not reachable from the phone (localhost is not; try http://<PC LAN IP>:14316): " + s
+            return "server not reachable from the phone (localhost is not; try http://10.0.2.2:4001 (emu) or https://medialib2.tcghk.trade): " + s
         }
         return s
     }

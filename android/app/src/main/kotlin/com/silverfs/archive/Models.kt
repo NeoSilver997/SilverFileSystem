@@ -107,7 +107,7 @@ class QueueItem(
 )
 
 class Settings(
-    var serverUrl: String = "http://localhost:14316",
+    var serverUrl: String = "http://10.0.2.2:4001",
     var username: String = "",
     var deviceId: String = "",
     var localMode: String = "move_then_compress",
