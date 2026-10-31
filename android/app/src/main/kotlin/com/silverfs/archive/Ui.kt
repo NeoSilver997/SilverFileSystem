@@ -59,7 +59,10 @@ object Ui {
         return mode == Configuration.UI_MODE_NIGHT_YES
     }
 
-    /** Paint the window to match the current system night mode. */
+    /** Paint the window to match the current system night mode.
+     *  Status/nav bar colors are safe before setContentView.
+     *  Insets appearance needs a DecorView — skip until one exists (API 30+
+     *  window.insetsController NPEs when DecorView is still null). */
     fun apply(a: Activity) {
         val night = isNight(a)
         val c = colorsFor(night)
@@ -71,18 +74,18 @@ object Ui {
         ON_ACCENT = c.onAccent
         a.window.statusBarColor = c.bg
         a.window.navigationBarColor = c.surface
+        // peekDecorView is null before setContentView; do not touch insets yet.
+        val decor = a.window.peekDecorView() ?: return
         if (Build.VERSION.SDK_INT >= 30) {
-            val controller = a.window.insetsController
-            if (controller != null) {
-                val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-                controller.setSystemBarsAppearance(if (night) 0 else mask, mask)
-            }
+            val controller = decor.windowInsetsController ?: return
+            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            controller.setSystemBarsAppearance(if (night) 0 else mask, mask)
         } else {
             @Suppress("DEPRECATION")
             val flag = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
             @Suppress("DEPRECATION")
-            a.window.decorView.systemUiVisibility = if (night) 0 else flag
+            decor.systemUiVisibility = if (night) 0 else flag
         }
     }
 

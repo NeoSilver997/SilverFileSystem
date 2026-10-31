@@ -108,8 +108,8 @@ class Main : Activity() {
         shell.addView(scroll)
         shell.addView(navBar)
         setContentView(shell)
-        window.statusBarColor = Ui.BG
-        window.navigationBarColor = Ui.SURFACE
+        // Re-apply after DecorView exists so insets appearance does not NPE.
+        Ui.apply(this)
 
         if (!settings.onboarded) {
             showOnboarding(0)
