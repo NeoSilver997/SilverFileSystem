@@ -1,0 +1,14 @@
+# Android / Gradle local & build artifacts
+/.gradle/
+/.idea/
+/.kotlin/
+**/build/
+local.properties
+*.apk
+*.ap_
+*.aab
+*.log
+*.iml
+.DS_Store
+captures/
+*.hprof

@@ -108,3 +108,14 @@ Thumbs.db
 
 data/
 
+
+# Android (SilverFS Shrink)
+android/.gradle/
+android/.idea/
+android/.kotlin/
+android/**/build/
+android/local.properties
+android/*.apk
+android/**/*.apk
+android/*.log
+

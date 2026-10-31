@@ -112,7 +112,7 @@ POST /api/archive/lookup  （先 name，再可選 hash 核對）
         → archive 到 food|receipt|other/YYYY-MM/
   ★ 獨立影片支線（對齊 archive_local）★
   └─ video file matched → **唔 recompress** → move 到 Archive/video/YYYY-MM/
-        例：.../SilverFS_Archive/video/2026-10/VID_xxx.mp4
+        例：.../Archive/video/2026-10/VID_xxx.mp4
     ↓
 （可選）POST /api/archive/mark-local-shrunk 只送 metadata（影片可帶 mediaKind=video）
     ↓
