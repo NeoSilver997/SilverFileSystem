@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Movie Library (YouTube) - SilverFileSystem</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: #0f0f0f;
+            color: #e0e0e0;
+        }
+        .header {
+            background: linear-gradient(135deg, #141e30 0%, #243b55 100%);
+            padding: 0.75rem 1rem;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+            position: relative;
+        }
+        .header h1 { font-size: 1.8rem; margin-bottom: 0.25rem; font-weight: 700; }
+        .header p { font-size: 0.95rem; opacity: 0.8; }
+        .nav-link {
+            position: absolute;
+            top: 0.75rem;
+            left: 1rem;
+            padding: 0.5rem 1rem;
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            color: white;
+            border-radius: 8px;
+            text-decoration: none;
+            font-size: 0.9rem;
+        }
+        .nav-link:hover { background: rgba(255, 255, 255, 0.2); }
+        .logout-btn {
+            position: absolute;
+            top: 0.75rem;
+            right: 1rem;
+            padding: 0.5rem 1rem;
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            color: white;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        .logout-btn:hover { background: rgba(255, 255, 255, 0.2); }
+        .stats-bar {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 0.5rem;
+            padding: 0.5rem;
+            background: #1a1a1a;
+            border-bottom: 2px solid #2a2a2a;
+        }
+        .stat-card { text-align: center; padding: 0.25rem; background: #252525; border-radius: 8px; }
+        .stat-number { font-size: 1.6rem; font-weight: bold; color: #4a90e2; }
+        .stat-label { font-size: 0.85rem; opacity: 0.7; margin-top: 0.3rem; }
+        .controls {
+            background: #1a1a1a;
+            padding: 0.5rem;
+            border-bottom: 1px solid #2a2a2a;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            align-items: center;
+        }
+        .search-box { flex: 1; min-width: 250px; }
+        .search-box input {
+            width: 100%;
+            padding: 0.7rem 1rem;
+            border: 2px solid #2a2a2a;
+            background: #252525;
+            color: #e0e0e0;
+            border-radius: 8px;
+            font-size: 1rem;
+        }
+        .filter-group { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+        .filter-btn {
+            padding: 0.6rem 1.2rem;
+            border: 2px solid #2a2a2a;
+            background: #252525;
+            color: #e0e0e0;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        .filter-btn:hover { border-color: #4a90e2; }
+        .filter-btn.active { background: #4a90e2; border-color: #4a90e2; color: white; }
+        .container { padding: 0.5rem; max-width: 1800px; margin: 0 auto; }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 0.5rem;
+        }
+        .card {
+            background: #1a1a1a;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 8px 25px rgba(74, 144, 226, 0.3); }
+        .card-sheet {
+            width: 100%;
+            aspect-ratio: 16/9;
+            object-fit: cover;
+            background: #202020;
+            display: block;
+        }
+        .card-body { padding: 0.75rem; }
+        .card-title { font-size: 1rem; font-weight: 600; margin-bottom: 0.3rem; }
+        .card-meta { font-size: 0.85rem; opacity: 0.7; line-height: 1.4; }
+        .badges { display: flex; gap: 0.35rem; margin-top: 0.5rem; flex-wrap: wrap; }
+        .badge {
+            font-size: 0.72rem;
+            padding: 0.25rem 0.5rem;
+            border-radius: 6px;
+            background: #252525;
+            border: 1px solid #333;
+        }
+        .badge.on { color: #50c878; border-color: #2f5c3f; }
+        .badge.off { color: #666; }
+        .pagination { display: flex; gap: 0.5rem; align-items: center; justify-content: center; padding: 1rem; }
+        .pagination button {
+            padding: 0.5rem 1rem;
+            background: #252525;
+            border: 1px solid #2a2a2a;
+            color: #e0e0e0;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        .pagination button:disabled { opacity: 0.4; cursor: not-allowed; }
+        .spinner { padding: 2rem; text-align: center; color: #4a90e2; }
+        .error { padding: 1rem; background: #2a1a1a; border: 1px solid #5c2f2f; border-radius: 8px; color: #ff8080; }
+        .note { padding: 0.75rem 1rem; background: #1b2b3a; border: 1px solid #2f4a63; border-radius: 8px; color: #9dc3e6; }
+        .modal {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.85);
+            display: none;
+            padding: 1rem;
+            overflow: auto;
+            z-index: 100;
+        }
+        .modal.active { display: block; }
+        .modal-inner {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: #161616;
+            border: 1px solid #2a2a2a;
+            border-radius: 12px;
+            padding: 1rem;
+        }
+        .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+        .modal-close {
+            background: #252525;
+            border: 1px solid #2a2a2a;
+            color: #e0e0e0;
+            border-radius: 8px;
+            padding: 0.5rem 1rem;
+            cursor: pointer;
+        }
+        .detail-grid { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(320px, 1fr); gap: 1rem; }
+        @media (max-width: 900px) { .detail-grid { grid-template-columns: 1fr; } }
+        .panel { background: #1a1a1a; border: 1px solid #2a2a2a; border-radius: 10px; padding: 0.75rem; }
+        .panel h3 { font-size: 1rem; margin-bottom: 0.5rem; color: #4a90e2; }
+        video { width: 100%; border-radius: 8px; background: #000; }
+        .sheet-img { width: 100%; border-radius: 8px; background: #202020; }
+        .kv { font-size: 0.85rem; line-height: 1.6; }
+        .kv div { display: flex; gap: 0.5rem; border-bottom: 1px solid #222; padding: 0.25rem 0; }
+        .kv span:first-child { opacity: 0.6; min-width: 110px; }
+        .heatmap { display: flex; align-items: flex-end; gap: 2px; height: 90px; }
+        .heatmap .bar { flex: 1; background: #4a90e2; border-radius: 2px; min-height: 4px; }
+        .palette { display: flex; gap: 0.4rem; margin: 0.5rem 0; }
+        .swatch { width: 34px; height: 34px; border-radius: 6px; border: 1px solid #333; }
+        pre { white-space: pre-wrap; word-break: break-word; font-size: 0.85rem; line-height: 1.5; }
+        .links a { color: #4a90e2; text-decoration: none; margin-right: 0.75rem; }
+        .mode-group { display: flex; gap: 0.4rem; }
+        .mode-btn {
+            padding: 0.5rem 1rem;
+            background: #252525;
+            border: 1px solid #2a2a2a;
+            color: #e0e0e0;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        .mode-btn.active { background: #4a90e2; border-color: #4a90e2; color: white; }
+        .toggles { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+        .toggle {
+            padding: 0.45rem 0.9rem;
+            background: #252525;
+            border: 1px solid #2a2a2a;
+            color: #e0e0e0;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        .toggle.on { background: #2f5c3f; border-color: #50c878; color: #dff5e6; }
+        .stage { position: relative; }
+        .caption {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 14px;
+            text-align: center;
+            font-size: 1.15rem;
+            line-height: 1.4;
+            color: #ffffff;
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+            display: none;
+            pointer-events: none;
+        }
+        .caption.on { display: block; }
+        .overlay-desc {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            max-width: 46%;
+            background: rgba(0, 0, 0, 0.65);
+            border: 1px solid #333;
+            border-radius: 8px;
+            padding: 0.6rem 0.75rem;
+            font-size: 0.85rem;
+            line-height: 1.5;
+            white-space: pre-wrap;
+            display: none;
+        }
+        .overlay-desc.on { display: block; }
+        #detailModal.theater .detail-grid { grid-template-columns: 1fr; }
+        #detailModal.theater .detail-grid .panel:not(.stage-panel) { display: none; }
+        #detailModal.theater .stage video { max-height: 72vh; margin: 0 auto; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <a class="nav-link" href="/">← Dashboard</a>
+        <button class="logout-btn" onclick="logout()">Logout</button>
+        <h1>📼 Movie Library — YouTube Archive</h1>
+        <p>Contact sheets, metadata snapshot and the archived video</p>
+    </div>
+
+    <div class="stats-bar">
+        <div class="stat-card"><div class="stat-number" id="statTotal">0</div><div class="stat-label">Videos</div></div>
+        <div class="stat-card"><div class="stat-number" id="statMp4">0</div><div class="stat-label">Archived mp4</div></div>
+        <div class="stat-card"><div class="stat-number" id="statSheet">0</div><div class="stat-label">Contact sheets</div></div>
+        <div class="stat-card"><div class="stat-number" id="statLyrics">0</div><div class="stat-label">Lyrics / .srt</div></div>
+        <div class="stat-card"><div class="stat-number" id="statSize">0 B</div><div class="stat-label">Archive size</div></div>
+    </div>
+
+    <div class="controls">
+        <div class="search-box">
+            <input id="searchInput" type="text" placeholder="Search title, artist, channel or video id..." oninput="onSearch()">
+        </div>
+        <div class="filter-group">
+            <button class="filter-btn active" data-filter="all" onclick="setFilter('all')">All</button>
+            <button class="filter-btn" data-filter="sheet" onclick="setFilter('sheet')">Has sheet</button>
+            <button class="filter-btn" data-filter="json" onclick="setFilter('json')">Has snapshot</button>
+            <button class="filter-btn" data-filter="lyrics" onclick="setFilter('lyrics')">Has lyrics</button>
+            <button class="filter-btn" data-filter="missing" onclick="setFilter('missing')">No mp4</button>
+        </div>
+        <div class="filter-group">
+            <select id="yearSelect" class="filter-btn" onchange="loadLibrary()">
+                <option value="">All years</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="container">
+        <div id="loading" class="spinner">Loading library manifest…</div>
+        <div id="message"></div>
+        <div id="grid" class="grid"></div>
+        <div class="pagination">
+            <button id="prevBtn" onclick="changePage(-1)" disabled>← Prev</button>
+            <span id="pageInfo">page 1</span>
+            <button id="nextBtn" onclick="changePage(1)" disabled>Next →</button>
+        </div>
+    </div>
+
+    <div class="modal" id="detailModal">
+        <div class="modal-inner">
+            <div class="modal-head">
+                <h2 id="detailTitle">Video detail</h2>
+                <div class="mode-group">
+                    <button class="mode-btn active" data-mode="detail" onclick="setMode('detail')">Detail</button>
+                    <button class="mode-btn" data-mode="theater" onclick="setMode('theater')">Theater</button>
+                </div>
+                <button class="modal-close" onclick="closeDetail()">✕ Close</button>
+            </div>
+            <div class="toggles">
+                <button id="autoplayBtn" class="toggle" onclick="toggleFlag('autoplay')">Auto-play next: off</button>
+                <button id="captionBtn" class="toggle" onclick="toggleFlag('captions')">Subtitles: off</button>
+                <button id="overlayBtn" class="toggle" onclick="toggleFlag('overlay')">Description overlay: off</button>
+                <button id="relatedBtn" class="toggle" onclick="playNext()">Play next related</button>
+            </div>
+            <div class="note" id="nextNote" style="display: none; margin-bottom: 0.75rem"></div>
+            <div class="detail-grid">
+                <div class="panel stage-panel">
+                    <h3>Player</h3>
+                    <div class="stage">
+                        <video id="videoPlayer" controls preload="metadata"></video>
+                        <div class="caption" id="caption"></div>
+                        <div class="overlay-desc" id="overlayDesc"></div>
+                    </div>
+                    <div class="links" id="detailLinks" style="margin-top:0.75rem"></div>
+                </div>
+                <div class="panel">
+                    <h3>Contact sheet</h3>
+                    <img id="detailSheet" class="sheet-img" alt="Contact sheet">
+                    <h3 style="margin-top:1rem">Loudest seconds</h3>
+                    <div class="heatmap" id="heatmap"></div>
+                </div>
+                <div class="panel">
+                    <h3>Metadata</h3>
+                    <div class="kv" id="detailMeta"></div>
+                </div>
+                <div class="panel">
+                    <h3>MV style</h3>
+                    <div id="mvStyle"></div>
+                    <h3 style="margin-top:1rem">Lyrics</h3>
+                    <pre id="lyrics"></pre>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/auth.js"></script>
+    <script>
+        const PAGE_SIZE = 60;
+        let currentFilter = 'all';
+        let currentPage = 1;
+        let totalItems = 0;
+        let searchTimeout = null;
+        let currentVideoId = null;
+        let cues = [];
+        const flags = { autoplay: false, captions: false, overlay: false };
+
+        function escapeHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, c => (
+                { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+            ));
+        }
+
+        function formatBytes(bytes) {
+            if (!bytes) return '0 B';
+            const k = 1024;
+            const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        function formatDuration(seconds) {
+            if (!seconds) return '—';
+            const s = Math.floor(seconds);
+            const hours = Math.floor(s / 3600);
+            const mins = Math.floor((s % 3600) / 60);
+            const secs = s % 60;
+            if (hours > 0) return `${hours}h ${mins}m ${secs}s`;
+            if (mins > 0) return `${mins}m ${secs}s`;
+            return `${secs}s`;
+        }
+
+        function onSearch() {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => { currentPage = 1; loadLibrary(); }, 300);
+        }
+
+        function setFilter(filter) {
+            currentFilter = filter;
+            document.querySelectorAll('.filter-btn[data-filter]').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.filter === filter);
+            });
+            currentPage = 1;
+            loadLibrary();
+        }
+
+        function changePage(delta) {
+            const lastPage = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
+            currentPage = Math.min(lastPage, Math.max(1, currentPage + delta));
+            renderPage();
+        }
+
+        async function loadLibrary() {
+            const loading = document.getElementById('loading');
+            const message = document.getElementById('message');
+            loading.style.display = 'block';
+            message.innerHTML = '';
+
+            try {
+                const params = new URLSearchParams();
+                const search = document.getElementById('searchInput').value.trim();
+                if (search) params.append('search', search);
+                if (currentFilter !== 'all') params.append('filter', currentFilter);
+                const year = document.getElementById('yearSelect').value;
+                if (year) params.append('year', year);
+                params.append('page', currentPage);
+                params.append('pageSize', PAGE_SIZE);
+
+                const response = await authFetch(`/api/youtube?${params}`);
+                const data = await response.json();
+                if (data.error) throw new Error(data.error);
+
+                document.getElementById('statTotal').textContent = data.stats.totalVideos;
+                document.getElementById('statMp4').textContent = data.stats.withMp4;
+                document.getElementById('statSheet').textContent = data.stats.withSheet;
+                document.getElementById('statLyrics').textContent = data.stats.withLyrics;
+                document.getElementById('statSize').textContent = data.stats.totalSize;
+
+                fillYears(data.items);
+
+                window.lastItems = data.items;
+                totalItems = data.total;
+                renderPage();
+
+                if (data.total === 0) {
+                    message.innerHTML = '<div class="error">No videos found. Try a different search or filter.</div>';
+                }
+            } catch (err) {
+                message.innerHTML = `<div class="error">Error loading library: ${escapeHtml(err.message)}</div>`;
+            } finally {
+                loading.style.display = 'none';
+            }
+        }
+
+        function fillYears(items) {
+            const select = document.getElementById('yearSelect');
+            if (select.options.length > 1) return;
+            const years = [...new Set(items.map(i => i.year))].filter(Boolean).sort().reverse();
+            years.forEach(year => {
+                const opt = document.createElement('option');
+                opt.value = year;
+                opt.textContent = year;
+                select.appendChild(opt);
+            });
+        }
+
+        function renderPage() {
+            const items = window.lastItems || [];
+            const grid = document.getElementById('grid');
+            const lastPage = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
+
+            document.getElementById('pageInfo').textContent = `page ${currentPage} / ${lastPage} (${totalItems})`;
+            document.getElementById('prevBtn').disabled = currentPage <= 1;
+            document.getElementById('nextBtn').disabled = currentPage >= lastPage;
+
+            grid.innerHTML = items.map(item => {
+                const sheet = item.has.index || item.has.heat
+                    ? `/api/youtube/${encodeURIComponent(item.videoId)}/sheet`
+                    : item.thumbnail;
+                const img = sheet
+                    ? `<img class="card-sheet" loading="lazy" src="${sheet}" alt="${escapeHtml(item.title || item.videoId)}">`
+                    : '<div class="card-sheet"></div>';
+
+                const badge = (label, on) => `<span class="badge ${on ? 'on' : 'off'}">${label}</span>`;
+
+                return `
+                    <div class="card" onclick="openDetail('${item.videoId}')">
+                        ${img}
+                        <div class="card-body">
+                            <div class="card-title">${escapeHtml(item.title || item.videoId)}</div>
+                            <div class="card-meta">
+                                ${escapeHtml(item.artist || '—')} · ${escapeHtml(item.channelTitle || '—')}<br>
+                                ${escapeHtml(item.year || '')} · ${formatDuration(item.durationSeconds)} · ${formatBytes(item.size)}
+                            </div>
+                            <div class="badges">
+                                ${badge('mp4', item.has.mp4)}
+                                ${badge('json', item.has.json)}
+                                ${badge('sheet', item.has.index || item.has.heat)}
+                                ${badge('srt', item.has.srt)}
+                                ${item.mvStyleLabel ? `<span class="badge on">${escapeHtml(item.mvStyleLabel)}</span>` : ''}
+                            </div>
+                        </div>
+                    </div>`;
+            }).join('');
+        }
+
+        async function openDetail(videoId) {
+            try {
+                const response = await authFetch(`/api/youtube/${encodeURIComponent(videoId)}`);
+                const detail = await response.json();
+                if (detail.error) throw new Error(detail.error);
+
+                currentVideoId = videoId;
+                document.getElementById('detailTitle').textContent = detail.summary?.title || detail.title || videoId;
+
+                const player = document.getElementById('videoPlayer');
+                player.pause();
+                player.src = detail.urls.stream || '';
+
+                const sheet = document.getElementById('detailSheet');
+                sheet.src = detail.urls.sheet || detail.summary?.thumbnail || '';
+
+                renderHeatmap(detail.heatmap);
+                renderMeta(detail);
+                renderMvStyle(detail.mvStyle);
+
+                document.getElementById('lyrics').textContent = detail.lyrics || 'No lyrics in the snapshot';
+
+                cues = await loadCues(detail);
+                renderOverlay(detail);
+                renderCaption();
+                if (flags.autoplay) player.play().catch(() => {});
+
+                const links = document.getElementById('detailLinks');
+                links.innerHTML = `
+                    <a href="https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}" target="_blank" rel="noopener">YouTube</a>
+                    ${detail.urls.stream ? '<a href="#" onclick="document.getElementById(\'videoPlayer\').play(); return false;">Play</a>' : ''}
+                    ${detail.urls.srt ? `<a href="${detail.urls.srt}" target="_blank" rel="noopener">.srt</a>` : ''}
+                    <a href="/tree">Back to folder tree</a>
+                `;
+
+                document.getElementById('detailModal').classList.add('active');
+                document.body.style.overflow = 'hidden';
+            } catch (err) {
+                document.getElementById('message').innerHTML =
+                    `<div class="error">Error loading detail: ${escapeHtml(err.message)}</div>`;
+            }
+        }
+
+        function closeDetail() {
+            const player = document.getElementById('videoPlayer');
+            player.pause();
+            player.src = '';
+            currentVideoId = null;
+            cues = [];
+            renderCaption();
+            showNext('');
+            document.getElementById('overlayDesc').textContent = '';
+            document.getElementById('detailModal').classList.remove('active');
+            document.body.style.overflow = 'auto';
+        }
+
+        function srtSeconds(value) {
+            const m = String(value).trim().match(/(\d+):(\d+):(\d+)[.,](\d+)/);
+            if (!m) return null;
+            return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 1000;
+        }
+
+        function parseSrt(text) {
+            const blocks = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n\r?\n/);
+            const parsed = [];
+
+            for (const block of blocks) {
+                const lines = block.split(/\r?\n/).filter(Boolean);
+                const timeLine = lines.find(line => line.includes('-->'));
+                if (!timeLine) continue;
+
+                const [startRaw, endRaw] = timeLine.split('-->');
+                const start = srtSeconds(startRaw);
+                const end = srtSeconds(endRaw);
+                const body = lines.slice(lines.indexOf(timeLine) + 1).join('\n').trim();
+                if (start === null || end === null || !body) continue;
+
+                parsed.push({ start, end, text: body });
+            }
+
+            return parsed;
+        }
+
+        // The .srt sidecar is the only source with timings — the snapshot 'lyrics'
+        // field is plain text, so the file has to be read for captions.
+        async function loadCues(detail) {
+            if (detail.urls?.srt) {
+                try {
+                    const response = await authFetch(detail.urls.srt);
+                    if (response.ok) {
+                        const parsed = parseSrt(await response.text());
+                        if (parsed.length) return parsed;
+                    }
+                } catch (err) {
+                    // Fall through to the snapshot text.
+                }
+            }
+
+            return parseSrt(detail.lyrics);
+        }
+
+        function renderCaption() {
+            const box = document.getElementById('caption');
+            if (!flags.captions) {
+                box.textContent = '';
+                return;
+            }
+
+            if (!cues.length) {
+                box.textContent = 'No .srt timings for this video';
+                return;
+            }
+
+            const time = document.getElementById('videoPlayer').currentTime || 0;
+            const active = cues.find(cue => time >= cue.start && time <= cue.end);
+            box.textContent = active ? active.text : '';
+        }
+
+        function renderOverlay(detail) {
+            const box = document.getElementById('overlayDesc');
+            const title = detail.summary?.title || detail.title || detail.videoId;
+            const description = detail.youtubeVideo?.description || '';
+            box.innerHTML = `<strong>${escapeHtml(title)}</strong>\n${escapeHtml(description || 'No description in the snapshot')}`;
+        }
+
+        function toggleFlag(flag) {
+            flags[flag] = !flags[flag];
+
+            const buttons = { autoplay: 'autoplayBtn', captions: 'captionBtn', overlay: 'overlayBtn' };
+            const labels = { autoplay: 'Auto-play next', captions: 'Subtitles', overlay: 'Description overlay' };
+            const btn = document.getElementById(buttons[flag]);
+            btn.classList.toggle('on', flags[flag]);
+            btn.textContent = `${labels[flag]}: ${flags[flag] ? 'on' : 'off'}`;
+
+            document.getElementById(flag === 'captions' ? 'caption' : 'overlayDesc').classList.toggle('on', flags[flag]);
+            if (flag === 'captions') renderCaption();
+        }
+
+        function setMode(mode) {
+            document.getElementById('detailModal').classList.toggle('theater', mode === 'theater');
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.mode === mode);
+            });
+        }
+
+        function showNext(html) {
+            const note = document.getElementById('nextNote');
+            note.innerHTML = html;
+            note.style.display = html ? 'block' : 'none';
+        }
+
+        // Next pick comes from the related artist / MV style ranking, not the page order.
+        async function playNext() {
+            if (!currentVideoId) return;
+
+            let next = null;
+            try {
+                const response = await authFetch(`/api/youtube/${encodeURIComponent(currentVideoId)}/related`);
+                const data = await response.json();
+                next = data.related?.[0] || null;
+            } catch (err) {
+                // Related ranking failed, fall back to the next row on the page.
+            }
+
+            if (!next) {
+                const items = window.lastItems || [];
+                const index = items.findIndex(item => item.videoId === currentVideoId);
+                next = index >= 0 ? items[index + 1] : null;
+            }
+
+            if (!next) {
+                showNext('<div>No related song found — same artist or same MV style.</div>');
+                return;
+            }
+
+            showNext(`Next: ${escapeHtml(next.title || next.videoId)} — ${escapeHtml(next.reason || 'related')}`);
+            await openDetail(next.videoId);
+        }
+
+        const playerEl = document.getElementById('videoPlayer');
+        playerEl.addEventListener('timeupdate', renderCaption);
+        playerEl.addEventListener('ended', () => {
+            if (flags.autoplay) playNext();
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && document.getElementById('detailModal').classList.contains('active')) {
+                closeDetail();
+            }
+        });
+
+        function renderHeatmap(heatmap) {
+            const container = document.getElementById('heatmap');
+            if (!heatmap || heatmap.length === 0) {
+                container.innerHTML = '<div class="card-meta">No heatmap for this video</div>';
+                return;
+            }
+
+            const values = heatmap.map(h => Number(h.loudness) || 0);
+            const min = Math.min(...values);
+            const max = Math.max(...values);
+            const range = max - min || 1;
+
+            container.innerHTML = heatmap.map(h => {
+                const pct = 10 + ((Number(h.loudness) - min) / range) * 90;
+                const label = `${h.t_seconds}s · ${Number(h.loudness).toFixed(2)} dB`;
+                return `<div class="bar" style="height:${pct}%" title="${escapeHtml(label)}"></div>`;
+            }).join('');
+        }
+
+        function renderMeta(detail) {
+            const s = detail.summary || {};
+            const yt = detail.youtubeVideo || {};
+            const rows = [
+                ['Video id', detail.videoId],
+                ['Folder', detail.folder],
+                ['Base name', detail.files.mp4?.name || detail.files.json?.name || '—'],
+                ['Song id', s.songId ?? '—'],
+                ['Artist', s.artist || '—'],
+                ['Writer', s.writer || '—'],
+                ['Label', s.label || '—'],
+                ['Channel', s.channelTitle || '—'],
+                ['Published', s.publishedAt || '—'],
+                ['Duration', formatDuration(s.durationSeconds)],
+                ['Size', formatBytes(detail.files.mp4?.size)],
+                ['Views', s.viewCount ?? '—'],
+                ['Likes', s.likeCount ?? '—'],
+                ['Tiles', detail.tiles],
+                ['Snapshot', detail.files.json ? detail.files.json.name : '—'],
+                ['Description', yt.description || '—']
+            ];
+
+            document.getElementById('detailMeta').innerHTML = rows.map(([k, v]) =>
+                `<div><span>${escapeHtml(k)}</span><span>${escapeHtml(v)}</span></div>`
+            ).join('');
+        }
+
+        function renderMvStyle(mvStyle) {
+            const box = document.getElementById('mvStyle');
+            if (!mvStyle) {
+                box.innerHTML = '<div class="card-meta">No MV style analysis</div>';
+                return;
+            }
+
+            const palette = (mvStyle.index?.palette || mvStyle.heat?.palette || [])
+                .map(color => `<div class="swatch" style="background:${escapeHtml(color)}" title="${escapeHtml(color)}"></div>`)
+                .join('');
+
+            box.innerHTML = `
+                <div class="kv">
+                    <div><span>Label</span><span>${escapeHtml(mvStyle.label || '—')}</span></div>
+                    <div><span>Confidence</span><span>${escapeHtml(mvStyle.confidence ?? '—')}</span></div>
+                    <div><span>Based on</span><span>${escapeHtml(mvStyle.based_on || '—')}</span></div>
+                    <div><span>Sheet</span><span>${escapeHtml(mvStyle.sheet || '—')}</span></div>
+                </div>
+                <div class="palette">${palette}</div>
+                ${mvStyle.tags_zh?.length ? `<div class="card-meta">${escapeHtml(mvStyle.tags_zh.join(' / '))}</div>` : ''}
+                ${mvStyle.minimax?.prompt ? `<pre>${escapeHtml(mvStyle.minimax.prompt)}</pre>` : ''}
+            `;
+        }
+
+        if (!getToken()) {
+            document.getElementById('message').innerHTML =
+                '<div class="error">Not signed in. <a href="/login.html" style="color:#4a90e2">Login</a> to view the library.</div>';
+        } else {
+            loadLibrary();
+        }
+    </script>
+</body>
+</html>

@@ -234,6 +234,45 @@ describe('UI Pages', () => {
     });
   });
 
+  describe('Movie Library (YouTube) Page', () => {
+    const youtubePath = join(publicDir, 'youtube.html');
+
+    test('should exist', () => {
+      assert.ok(existsSync(youtubePath), 'youtube.html should exist');
+    });
+
+    test('should be valid HTML', () => {
+      const content = readFileSync(youtubePath, 'utf-8');
+      assert.ok(content.includes('<!DOCTYPE html>') || content.includes('<html'), 'Should contain HTML doctype or tag');
+    });
+
+    test('should reference the YouTube library API', () => {
+      const content = readFileSync(youtubePath, 'utf-8');
+      assert.ok(content.includes('/api/youtube'), 'Should call the YouTube library API');
+    });
+
+    test('should show per-video detail', () => {
+      const content = readFileSync(youtubePath, 'utf-8');
+      assert.ok(content.includes('detail') && content.includes('heatmap'), 
+        'Should render the detail view with metadata and heatmap');
+    });
+
+    test('should have search and filters', () => {
+      const content = readFileSync(youtubePath, 'utf-8');
+      assert.ok(content.includes('search'), 'Should have search functionality');
+      assert.ok(content.includes('filter'), 'Should have sidecar filters');
+    });
+
+    test('should support theater mode with autoplay and overlays', () => {
+      const content = readFileSync(youtubePath, 'utf-8');
+      assert.ok(content.includes('theater'), 'Should have a theater mode');
+      assert.ok(content.includes('autoplay'), 'Should auto-play the next video');
+      assert.ok(content.includes('parseSrt'), 'Should parse .srt cues for captions');
+      assert.ok(content.includes('overlayDesc'), 'Should have a show/hide description overlay');
+      assert.ok(content.includes('/related'), 'Should pick the next song by related artist or style');
+    });
+  });
+
   describe('CLI Tools Page', () => {
     const cliToolsPath = join(publicDir, 'cli-tools.html');
     
@@ -277,6 +316,7 @@ describe('UI Pages', () => {
       'photos.html',
       'music.html',
       'movies.html',
+      'youtube.html',
       'cli-tools.html'
     ];
 
@@ -313,7 +353,7 @@ describe('UI Pages', () => {
     });
 
     test('all interactive pages should have JavaScript', () => {
-      const interactivePages = ['dashboard.html', 'photos.html', 'music.html', 'movies.html', 'cli-tools.html'];
+      const interactivePages = ['dashboard.html', 'photos.html', 'music.html', 'movies.html', 'youtube.html', 'cli-tools.html'];
       interactivePages.forEach(file => {
         const filePath = join(publicDir, file);
         if (existsSync(filePath)) {
@@ -354,7 +394,7 @@ describe('UI Pages', () => {
     });
 
     test('pages should check authentication status', () => {
-      const protectedPages = ['dashboard.html', 'photos.html', 'music.html', 'movies.html'];
+      const protectedPages = ['dashboard.html', 'photos.html', 'music.html', 'movies.html', 'youtube.html'];
       protectedPages.forEach(file => {
         const filePath = join(publicDir, file);
         if (existsSync(filePath)) {
@@ -368,7 +408,7 @@ describe('UI Pages', () => {
 
   describe('API Integration', () => {
     test('pages should use fetch API or equivalent', () => {
-      const apiPages = ['dashboard.html', 'photos.html', 'music.html', 'movies.html'];
+      const apiPages = ['dashboard.html', 'photos.html', 'music.html', 'movies.html', 'youtube.html'];
       apiPages.forEach(file => {
         const filePath = join(publicDir, file);
         if (existsSync(filePath)) {
@@ -381,7 +421,7 @@ describe('UI Pages', () => {
     });
 
     test('pages should handle API errors', () => {
-      const apiPages = ['dashboard.html', 'photos.html', 'music.html', 'movies.html'];
+      const apiPages = ['dashboard.html', 'photos.html', 'music.html', 'movies.html', 'youtube.html'];
       apiPages.forEach(file => {
         const filePath = join(publicDir, file);
         if (existsSync(filePath)) {
@@ -393,7 +433,7 @@ describe('UI Pages', () => {
     });
 
     test('pages should show loading states', () => {
-      const apiPages = ['dashboard.html', 'photos.html', 'music.html', 'movies.html'];
+      const apiPages = ['dashboard.html', 'photos.html', 'music.html', 'movies.html', 'youtube.html'];
       apiPages.forEach(file => {
         const filePath = join(publicDir, file);
         if (existsSync(filePath)) {
@@ -407,7 +447,7 @@ describe('UI Pages', () => {
 
   describe('User Experience', () => {
     test('pages should have user-friendly error messages', () => {
-      const allPages = ['dashboard.html', 'photos.html', 'music.html', 'movies.html', 'cli-tools.html'];
+      const allPages = ['dashboard.html', 'photos.html', 'music.html', 'movies.html', 'youtube.html', 'cli-tools.html'];
       allPages.forEach(file => {
         const filePath = join(publicDir, file);
         if (existsSync(filePath)) {
@@ -419,7 +459,7 @@ describe('UI Pages', () => {
     });
 
     test('media pages should have controls', () => {
-      const mediaPages = ['music.html', 'movies.html'];
+      const mediaPages = ['music.html', 'movies.html', 'youtube.html'];
       mediaPages.forEach(file => {
         const filePath = join(publicDir, file);
         if (existsSync(filePath)) {
@@ -431,7 +471,7 @@ describe('UI Pages', () => {
     });
 
     test('pages should have navigation back to dashboard', () => {
-      const subPages = ['photos.html', 'music.html', 'movies.html', 'cli-tools.html'];
+      const subPages = ['photos.html', 'music.html', 'movies.html', 'youtube.html', 'cli-tools.html'];
       subPages.forEach(file => {
         const filePath = join(publicDir, file);
         if (existsSync(filePath)) {
@@ -451,6 +491,7 @@ describe('UI Pages', () => {
         'photos.html',
         'music.html',
         'movies.html',
+        'youtube.html',
         'cli-tools.html'
       ];
       
@@ -466,7 +507,7 @@ describe('UI Pages', () => {
     });
 
     test('pages should use HTTPS for external resources in production', () => {
-      const htmlFiles = ['dashboard.html', 'photos.html', 'music.html', 'movies.html'];
+      const htmlFiles = ['dashboard.html', 'photos.html', 'music.html', 'movies.html', 'youtube.html'];
       
       htmlFiles.forEach(file => {
         const filePath = join(publicDir, file);

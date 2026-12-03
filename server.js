@@ -12,6 +12,7 @@ import { DatabaseManager } from './lib/database.js';
 import { AuthManager, authMiddleware, adminMiddleware, requirePhotoPermission, requireMusicPermission, requireVideoPermission, clearPermissionsCache } from './lib/auth.js';
 import { loadConfig } from './lib/utils.js';
 import { isDriveRootAccessibleAsync, partitionByDriveOnline, shouldSkipMissingDeletion } from './lib/drive-online.js';
+import { getManifest, getDetail, getRelated, resolveRoot } from './lib/youtube-library.js';
 import { registerAndroidArchiveRoutes } from './lib/android-archive.js';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
@@ -4503,6 +4504,256 @@ app.get('/api/movies', requireAuthWrapper, requireVideoPermission, async (req, r
   }
 });
 
+// ── YouTube Movie Library (VideoBackup archive) ──────────────────────────────
+// Root comes from loadConfig(): VIDEO_BACKUP_PATH (env) wins over config.json.
+const YOUTUBE_CACHE_DURATION = 2 * 60 * 1000;
+
+function youtubeRoot() {
+  return resolveRoot(config);
+}
+
+/** Only serve files that resolve inside the archive root. */
+function safeYoutubePath(root, candidate) {
+  const base = path.resolve(root);
+  const resolved = path.resolve(candidate);
+  return resolved.startsWith(base + path.sep) ? resolved : null;
+}
+
+// List the archive (search / filter / pagination)
+app.get('/api/youtube', requireAuthWrapper, requireVideoPermission, async (req, res) => {
+  try {
+    const root = youtubeRoot();
+    const manifest = await getManifest(root, { cacheMs: YOUTUBE_CACHE_DURATION });
+
+    if (!manifest.online) {
+      return res.status(503).json({ error: `Archive drive is offline: ${manifest.root}` });
+    }
+
+    const { search, filter, year } = req.query;
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const pageSize = Math.min(500, Math.max(1, parseInt(req.query.pageSize, 10) || 100));
+
+    let items = manifest.entries;
+
+    if (search) {
+      const q = String(search).toLowerCase();
+      items = items.filter(item => {
+        const s = item.summary || {};
+        return item.videoId.toLowerCase().includes(q) ||
+          (item.title || '').toLowerCase().includes(q) ||
+          (s.title || '').toLowerCase().includes(q) ||
+          (s.artist || '').toLowerCase().includes(q) ||
+          (s.channelTitle || '').toLowerCase().includes(q);
+      });
+    }
+
+    if (year) {
+      items = items.filter(item => item.folder.split('/')[0] === String(year));
+    }
+
+    if (filter === 'sheet') {
+      items = items.filter(item => item.files.index || item.files.heat);
+    } else if (filter === 'json') {
+      items = items.filter(item => item.files.json);
+    } else if (filter === 'lyrics') {
+      items = items.filter(item => item.files.srt || item.summary?.hasLyrics);
+    } else if (filter === 'missing') {
+      items = items.filter(item => !item.files.mp4);
+    }
+
+    const totalSize = items.reduce((sum, i) => sum + Number(i.files.mp4?.size || 0), 0);
+    const totalDuration = items.reduce((sum, i) => sum + Number(i.summary?.durationSeconds || 0), 0);
+
+    const rows = items.map(item => ({
+      videoId: item.videoId,
+      folder: item.folder,
+      base: item.files.mp4?.name || item.files.json?.name || null,
+      title: item.summary?.title || item.title,
+      artist: item.summary?.artist || null,
+      channelTitle: item.summary?.channelTitle || null,
+      publishedAt: item.summary?.publishedAt || null,
+      year: item.summary?.year || item.folder.split('/')[0],
+      durationSeconds: item.summary?.durationSeconds || null,
+      size: Number(item.files.mp4?.size || 0),
+      tiles: item.tiles,
+      has: {
+        mp4: Boolean(item.files.mp4),
+        json: Boolean(item.files.json),
+        srt: Boolean(item.files.srt),
+        heat: Boolean(item.files.heat),
+        index: Boolean(item.files.index)
+      },
+      thumbnail: item.summary?.thumbnail || null,
+      mvStyleLabel: item.summary?.mvStyleLabel || null
+    }));
+
+    const hours = Math.floor(totalDuration / 3600);
+    const mins = Math.floor((totalDuration % 3600) / 60);
+
+    res.json({
+      items: rows.slice((page - 1) * pageSize, page * pageSize),
+      page,
+      pageSize,
+      total: rows.length,
+      root,
+      stats: {
+        totalVideos: rows.length,
+        withMp4: rows.filter(r => r.has.mp4).length,
+        withJson: rows.filter(r => r.has.json).length,
+        withSheet: rows.filter(r => r.has.index || r.has.heat).length,
+        withLyrics: rows.filter(r => r.has.srt).length,
+        totalDuration: `${hours}h ${mins}m`,
+        totalSize: formatBytes(totalSize)
+      }
+    });
+  } catch (err) {
+    console.error('YouTube library error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Detail for one video: manifest entry + parsed .json metadata snapshot
+app.get('/api/youtube/:videoId', requireAuthWrapper, requireVideoPermission, async (req, res) => {
+  try {
+    const root = youtubeRoot();
+    const detail = await getDetail(root, req.params.videoId);
+
+    if (!detail) {
+      return res.status(404).json({ error: 'Video not found in the archive' });
+    }
+
+    detail.urls = {
+      stream: detail.files.mp4 ? `/api/youtube/${detail.videoId}/stream` : null,
+      sheet: (detail.files.index || detail.files.heat) ? `/api/youtube/${detail.videoId}/sheet` : null,
+      srt: detail.files.srt ? `/api/youtube/${detail.videoId}/srt` : null
+    };
+
+    res.json(detail);
+  } catch (err) {
+    console.error('YouTube detail error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Related picks (same artist / same MV style) for autoplay
+app.get('/api/youtube/:videoId/related', requireAuthWrapper, requireVideoPermission, async (req, res) => {
+  try {
+    const root = youtubeRoot();
+    const related = await getRelated(root, req.params.videoId, { cacheMs: YOUTUBE_CACHE_DURATION });
+    res.json({ videoId: req.params.videoId, related });
+  } catch (err) {
+    console.error('YouTube related error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Contact sheet (index or heat) straight from disk
+app.get('/api/youtube/:videoId/sheet', requireAuthWrapper, requireVideoPermission, mediaLimiter, async (req, res) => {
+  try {
+    const root = youtubeRoot();
+    const manifest = await getManifest(root, { cacheMs: YOUTUBE_CACHE_DURATION });
+    const entry = manifest.entries.find(e => e.videoId === req.params.videoId);
+
+    if (!entry) {
+      return res.status(404).json({ error: 'Video not found in the archive' });
+    }
+
+    const wanted = req.query.type === 'heat' ? ['heat', 'index'] : ['index', 'heat'];
+    const slot = wanted.find(key => entry.files[key]);
+
+    if (!slot) {
+      return res.status(404).json({ error: 'No contact sheet for this video' });
+    }
+
+    const filePath = safeYoutubePath(root, entry.files[slot].path);
+    if (!filePath) {
+      return res.status(400).json({ error: 'Invalid sheet path' });
+    }
+
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    fs.createReadStream(filePath).pipe(res);
+  } catch (err) {
+    console.error('YouTube sheet error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Stream the archived mp4 (range requests, like /video/:id)
+app.get('/api/youtube/:videoId/stream', requireAuthWrapper, requireVideoPermission, mediaLimiter, async (req, res) => {
+  try {
+    const root = youtubeRoot();
+    const manifest = await getManifest(root, { cacheMs: YOUTUBE_CACHE_DURATION });
+    const entry = manifest.entries.find(e => e.videoId === req.params.videoId);
+
+    if (!entry || !entry.files.mp4) {
+      return res.status(404).json({ error: 'Video file not found in the archive' });
+    }
+
+    const filePath = safeYoutubePath(root, entry.files.mp4.path);
+    if (!filePath) {
+      return res.status(400).json({ error: 'Invalid video path' });
+    }
+
+    const fileSize = Number(entry.files.mp4.size) || (await fs.promises.stat(filePath)).size;
+    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('Accept-Ranges', 'bytes');
+
+    const range = req.headers.range;
+
+    if (range) {
+      const parts = range.replace(/bytes=/, '').split('-');
+      const start = parseInt(parts[0], 10);
+      const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+
+      if (isNaN(start) || isNaN(end) || start < 0 || end >= fileSize || start > end) {
+        return res.status(416).json({ error: 'Invalid range' });
+      }
+
+      const head = {
+        'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+        'Content-Length': (end - start) + 1,
+        'Content-Type': 'video/mp4'
+      };
+      res.writeHead(206, head);
+      fs.createReadStream(filePath, { start, end }).pipe(res);
+    } else {
+      res.writeHead(200, {
+        'Content-Length': fileSize,
+        'Content-Type': 'video/mp4'
+      });
+      fs.createReadStream(filePath).pipe(res);
+    }
+  } catch (err) {
+    console.error('YouTube stream error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Lyrics sidecar (.srt) as text
+app.get('/api/youtube/:videoId/srt', requireAuthWrapper, requireVideoPermission, async (req, res) => {
+  try {
+    const root = youtubeRoot();
+    const manifest = await getManifest(root, { cacheMs: YOUTUBE_CACHE_DURATION });
+    const entry = manifest.entries.find(e => e.videoId === req.params.videoId);
+
+    if (!entry || !entry.files.srt) {
+      return res.status(404).json({ error: 'No .srt sidecar for this video' });
+    }
+
+    const filePath = safeYoutubePath(root, entry.files.srt.path);
+    if (!filePath) {
+      return res.status(400).json({ error: 'Invalid srt path' });
+    }
+
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.send(await fs.promises.readFile(filePath, 'utf8'));
+  } catch (err) {
+    console.error('YouTube srt error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Get artists
 app.get('/api/music/artists', requireAuthWrapper, async (req, res) => {
   try {
@@ -4977,6 +5228,12 @@ app.get('/about', (req, res) => {
                 <div class="link-title">Movie Player</div>
                 <div class="link-desc">Watch your movies</div>
             </a>
+            
+            <a href="/youtube" class="link-card">
+                <div class="link-icon">📼</div>
+                <div class="link-title">Movie Library (YouTube)</div>
+                <div class="link-desc">Browse the VideoBackup archive and detail</div>
+            </a>
         </div>
         
         <div class="api-section">
@@ -4989,6 +5246,9 @@ app.get('/about', (req, res) => {
             </div>
             <div class="api-endpoint">
                 <span class="method">GET</span> /api/movies?search=&filter=
+            </div>
+            <div class="api-endpoint">
+                <span class="method">GET</span> /api/youtube?search=&filter=&page=
             </div>
             <div class="api-endpoint">
                 <span class="method">GET</span> /api/music/artists
@@ -5024,6 +5284,12 @@ app.get('/music', (req, res) => {
 // Serve movie player page
 app.get('/movies', (req, res) => {
   const html = fs.readFileSync(join(__dirname, 'public', 'movies.html'), 'utf8');
+  res.send(html);
+});
+
+// Serve YouTube movie library page
+app.get('/youtube', (req, res) => {
+  const html = fs.readFileSync(join(__dirname, 'public', 'youtube.html'), 'utf8');
   res.send(html);
 });
 
@@ -6406,6 +6672,7 @@ async function startServer() {
       console.log(`\n📺 Photo Library: http://localhost:${PORT}/photos`);
       console.log(`🎵 Music Player: http://localhost:${PORT}/music`);
       console.log(`🎬 Movie Player: http://localhost:${PORT}/movies`);
+      console.log(`📼 Movie Library (YouTube): http://localhost:${PORT}/youtube`);
       console.log(`\n🔌 API Endpoints: http://localhost:${PORT}/about`);
       console.log(`📖 See SERVER_GUIDE.md for full API documentation\n`);
       startDriveUsageJob();

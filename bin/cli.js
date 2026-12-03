@@ -19,6 +19,7 @@ import { MusicPlayerGenerator } from '../lib/music-ui.js';
 import { MoviePlayerGenerator } from '../lib/movie-ui.js';
 import { formatBytes, truncatePath, loadConfig } from '../lib/utils.js';
 import { shouldSkipMissingDeletion } from '../lib/drive-online.js';
+import { buildManifest, resolveRoot } from '../lib/youtube-library.js';
 import fs from 'fs/promises';
 
 const program = new Command();
@@ -2478,6 +2479,76 @@ program
       spinner.fail('Scan failed');
       console.error(chalk.red(`Error: ${err.message}`));
       await closeDatabase();
+      process.exit(1);
+    }
+  });
+
+// YouTube Movie Library manifest (VideoBackup archive)
+program
+  .command('youtube-manifest')
+  .description('Build the Movie Library (YouTube) manifest for the VideoBackup archive')
+  .argument('[path]', `Archive root (default: ${config.youtube.backupPath})`)
+  .option('-d, --depth <number>', 'Maximum folder depth (default: 3)')
+  .option('--no-sidecars', 'Skip reading the .json sidecars (faster, no summary)')
+  .option('--json', 'Output the manifest as JSON')
+  .action(async (argPath, options) => {
+    const root = argPath || resolveRoot(config);
+    const depth = parseInt(options.depth || 3);
+    const spinner = ora(`Building manifest for ${root}...`).start();
+
+    try {
+      const manifest = await buildManifest(root, { maxDepth: depth, readSidecars: options.sidecars !== false });
+
+      if (!manifest.online) {
+        spinner.fail('Archive root is offline/unreachable');
+        console.error(chalk.red(`Cannot access ${root}. Files are not treated as deleted.`));
+        process.exit(1);
+      }
+
+      spinner.succeed('Manifest complete!');
+
+      if (options.json) {
+        console.log(JSON.stringify(manifest, null, 2));
+        return;
+      }
+
+      const entries = manifest.entries;
+      const count = slot => entries.filter(e => e.files[slot]).length;
+      const totalSize = entries.reduce((sum, e) => sum + (e.files.mp4?.size || e.files.mp3?.size || 0), 0);
+      const totalDuration = entries.reduce((sum, e) => sum + (e.summary?.durationSeconds || 0), 0);
+
+      console.log(chalk.cyan(`\n  ═══ YOUTUBE MANIFEST ═══`));
+      console.log(chalk.gray(`  📼 Videos:           ${entries.length}`));
+      console.log(chalk.gray(`  🎬 Archived (mp4):  ${count('mp4')}`));
+      console.log(chalk.gray(`  🧾 Metadata json:   ${count('json')}`));
+      console.log(chalk.gray(`  🖼️  Heat sheets:      ${count('heat')}`));
+      console.log(chalk.gray(`  🖼️  Index sheets:     ${count('index')}`));
+      console.log(chalk.gray(`  🧩 Frame tiles:      ${entries.reduce((sum, e) => sum + (e.tiles || 0), 0)}`));
+      console.log(chalk.gray(`  📝 Lyrics (.srt):   ${count('srt')}`));
+      if (options.sidecars !== false) {
+        console.log(chalk.gray(`  ⏱️  Total duration:   ${Math.round(totalDuration / 60)} min`));
+      }
+      console.log(chalk.gray(`  💾 Archive size:     ${formatBytes(totalSize)}`));
+      console.log(chalk.cyan(`  ══════════════════════\n`));
+
+      if (entries.length === 0) {
+        console.log(chalk.yellow('No videos found. Check the archive root and folder depth.'));
+        return;
+      }
+
+      const preview = entries.slice(0, 20);
+      preview.forEach((entry, index) => {
+        console.log(chalk.cyan(`${index + 1}. ${entry.videoId}`));
+        console.log(chalk.white(`   ${entry.summary?.title || entry.title || '(no title)'}${entry.summary?.artist ? ' — ' + entry.summary.artist : ''}`));
+        console.log(chalk.gray(`   ${entry.folder} · ${Object.keys(entry.files).join('/')}`));
+      });
+
+      if (entries.length > preview.length) {
+        console.log(chalk.gray(`\n... ${entries.length - preview.length} more (use --json for the full manifest)`));
+      }
+    } catch (err) {
+      spinner.fail('Manifest failed');
+      console.error(chalk.red(`Error: ${err.message}`));
       process.exit(1);
     }
   });
